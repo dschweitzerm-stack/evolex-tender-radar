@@ -1,8 +1,21 @@
 {
- "name": "evolex-tender-radar",
- "main": "src/worker.js",
- "compatibility_date": "2026-12-09"
- // Before deployment: add existing D1 binding DB with actual database_id,
- // and preserve existing hourly cron: triggers.crons = ["0 * * * *"].
- // Never put CHILECOMPRA_API_TICKET in this file.
+  "name": "evolex-tender-radar",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-09",
+  "keep_vars": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "evolex-tender-db",
+      "database_id": "560c3c64-ac02-47ee-b3d3-0a50e814c84d"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "0 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true
+  }
 }
