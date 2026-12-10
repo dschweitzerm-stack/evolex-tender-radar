@@ -24,9 +24,25 @@ async function scan(env) {
    relevant++;
    statements.push(env.DB.prepare(`INSERT INTO tenders (id,title,description,status,closing_at,category,relevance_score,official_url,raw_json,last_seen)
    VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
-   ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,status=excluded.status,closing_at=excluded.closing_at,category=excluded.category,relevance_score=excluded.relevance_score,official_url=excluded.official_url,raw_json=excluded.raw_json,last_seen=CURRENT_TIMESTAMP`).bind(id,item.Nombre||"",item.Descripcion||null,String(item.CodigoEstado??""),item.FechaCierre||null,result.categories.join(", "),result.score,"https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion="+encodeURIComponent(id),JSON.stringify({...item,evolex_matches:result.matches,classifier_version:VERSION})));
+   ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=COALESCE(excluded.description,tenders.description),status=excluded.status,closing_at=COALESCE(excluded.closing_at,tenders.closing_at),category=excluded.category,relevance_score=excluded.relevance_score,official_url=excluded.official_url,raw_json=json_patch(COALESCE(tenders.raw_json,'{}'),excluded.raw_json),last_seen=CURRENT_TIMESTAMP`).bind(id,item.Nombre||"",item.Descripcion||null,String(item.CodigoEstado??""),item.FechaCierre||null,result.categories.join(", "),result.score,"https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion="+encodeURIComponent(id),JSON.stringify({...item,evolex_matches:result.matches,classifier_version:VERSION})));
   }
   for(let i=0;i<statements.length;i+=50) await env.DB.batch(statements.slice(i,i+50));
+  // Enrich a bounded number of candidates per scheduled run, rotating by last detail attempt.
+  const candidates=await env.DB.prepare("SELECT id,raw_json FROM tenders WHERE status='5' AND relevance_score>0 ORDER BY COALESCE(json_extract(raw_json,'$.evolex_detail_checked_at'),'') ASC, relevance_score DESC LIMIT 12").all();
+  for(const row of candidates.results||[]){
+   let previous={};try{previous=JSON.parse(row.raw_json||"{}")}catch{}
+   try{
+    const detailUrl=new URL("https://api.mercadopublico.cl/servicios/v1/publico/licitaciones.json");
+    detailUrl.searchParams.set("codigo",row.id);detailUrl.searchParams.set("ticket",env.CHILECOMPRA_API_TICKET);
+    const res=await fetch(detailUrl,{signal:AbortSignal.timeout(10000)});
+    if(!res.ok)throw new Error("detail HTTP");
+    const payload=await res.json();const item=payload.Listado?.[0];
+    if(!item||item.CodigoExterno!==row.id)throw new Error("invalid detail");
+    const merged={...previous,...item,evolex_detail_checked_at:new Date().toISOString()};
+    const c=classify((item.Nombre||"")+" "+(item.Descripcion||""));
+    await env.DB.prepare("UPDATE tenders SET description=COALESCE(?,description),closing_at=COALESCE(?,closing_at),status=?,category=?,relevance_score=?,raw_json=? WHERE id=?").bind(item.Descripcion??null,item.Fechas?.FechaCierre??item.FechaCierre??null,String(item.CodigoEstado??"pendiente_verificacion"),c.categories.join(", "),c.score,JSON.stringify(merged),row.id).run();
+   }catch{await env.DB.prepare("UPDATE tenders SET raw_json=? WHERE id=?").bind(JSON.stringify({...previous,evolex_detail_checked_at:new Date().toISOString(),evolex_detail_error:true}),row.id).run();}
+  }
   const old=await env.DB.prepare("SELECT id,title,description FROM tenders WHERE source='ChileCompra' AND procurement_type='Licitacion'").all();
   const updates=[];
   for(const item of old.results||[]){
