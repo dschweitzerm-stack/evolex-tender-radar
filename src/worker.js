@@ -48,7 +48,9 @@ export default {
   if(new URL(request.url).pathname==="/health"){
    const last=await env.DB.prepare("SELECT id,started_at,finished_at,status,total_received,total_processed,relevant_tenders FROM scan_runs ORDER BY id DESC LIMIT 1").first();
    const categories=await env.DB.prepare("SELECT category,COUNT(*) AS cantidad FROM tenders WHERE relevance_score>0 AND status='5' GROUP BY category ORDER BY cantidad DESC").all();
-   return Response.json({version:VERSION,last_scan:last,active_relevant_categories:categories.results},{headers:{"Cache-Control":"no-store"}});
+   const rows=await env.DB.prepare("SELECT title,description FROM tenders WHERE status='5' AND relevance_score>0 AND category LIKE '%ciberseguridad%'").all();
+   const stillRelevant=(rows.results||[]).filter(r=>classify(r.title+" "+(r.description||"")).categories.includes("ciberseguridad")).length;
+   return Response.json({version:VERSION,last_scan:last,active_relevant_categories:categories.results,cyber_audit:{stored:(rows.results||[]).length,confirmed_by_current_classifier:stillRelevant,stale_or_misclassified:(rows.results||[]).length-stillRelevant}},{headers:{"Cache-Control":"no-store"}});
   }
   return Response.json({proyecto:"EVOLEX Tender Intelligence",version:VERSION,base_de_datos:"conectada",ticket_configurado:Boolean(env.CHILECOMPRA_API_TICKET),modo:"extraccion programada"});}
   catch{return Response.json({ok:false,error:"Revisar binding DB"},{status:500});}
