@@ -1,4 +1,4 @@
-export const VERSION = "0.3";
+export const VERSION = "0.4";
 const areas = {
  juridico: ["abogad[oa]s?", "juridic[oa]s?", "asesoria legal", "servicios legales", "informe en derecho", "litigios?", "patrocinio", "defensa judicial", "estudios? de titulos", "derecho civil", "derecho penal", "derecho administrativo", "derecho ambiental", "derecho municipal", "derecho sanitario", "derecho de familia", "propiedad intelectual", "libre competencia", "sumarios? administrativos?", "contratacion publica", "asesoria migratoria", "regularizacion de propiedades"],
  corporativo: ["asesoria societaria", "gobierno corporativo", "asesoria contractual", "revision de contratos", "due diligence", "derecho comercial"],
@@ -16,6 +16,7 @@ export function normalize(value) { return String(value ?? "").normalize("NFD").r
 const compiled = Object.entries(areas).map(([area, terms]) => [area, terms.map(term => [term, new RegExp("(^|[^a-z0-9])(?:"+term+")($|[^a-z0-9])")])]);
 export function classify(value) {
  const text = normalize(value), categories = [], matches = [];
+ if (/^(?:adquisicion|compra|suministro|arriendo)\s+(?:de\s+)?(?:camionetas?|vehiculos?|automoviles?|neumaticos?|combustibles?|insumos medicos|materiales de construccion)\b/.test(text) && !/asesoria|consultoria|auditoria|servicios legales/.test(text)) return {categories,matches,score:0};
  let score = 0;
  for (const [area, terms] of compiled) {
   const found = terms.filter(([,re]) => re.test(text));
