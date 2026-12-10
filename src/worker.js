@@ -44,7 +44,13 @@ async function scan(env) {
 export default {
  async scheduled(event,env,ctx){ctx.waitUntil(scan(env));},
  async fetch(request,env){
-  try {await env.DB.prepare("SELECT 1").first();return Response.json({proyecto:"EVOLEX Tender Intelligence",version:VERSION,base_de_datos:"conectada",ticket_configurado:Boolean(env.CHILECOMPRA_API_TICKET),modo:"extraccion programada"});}
+  try {await env.DB.prepare("SELECT 1").first();
+  if(new URL(request.url).pathname==="/health"){
+   const last=await env.DB.prepare("SELECT id,started_at,finished_at,status,total_received,total_processed,relevant_tenders FROM scan_runs ORDER BY id DESC LIMIT 1").first();
+   const categories=await env.DB.prepare("SELECT category,COUNT(*) AS cantidad FROM tenders WHERE relevance_score>0 AND status='5' GROUP BY category ORDER BY cantidad DESC").all();
+   return Response.json({version:VERSION,last_scan:last,active_relevant_categories:categories.results},{headers:{"Cache-Control":"no-store"}});
+  }
+  return Response.json({proyecto:"EVOLEX Tender Intelligence",version:VERSION,base_de_datos:"conectada",ticket_configurado:Boolean(env.CHILECOMPRA_API_TICKET),modo:"extraccion programada"});}
   catch{return Response.json({ok:false,error:"Revisar binding DB"},{status:500});}
  }
 };
