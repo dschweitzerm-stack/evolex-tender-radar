@@ -1,3 +1,4 @@
+// Production configuration: existing D1 binding and hourly scan.
 {
   "name": "evolex-tender-radar",
   "main": "src/worker.js",
